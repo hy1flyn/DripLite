@@ -28,8 +28,8 @@ Output:
 
 1. Start Minecraft (Java Edition, 1.8.9 or 1.21.4).
 2. Run `build\Drip.exe` and select the game process.
-3. Wait for the download bar to finish: the status shows `Done` and the WebUI opens.
-4. The injector exits automatically 5 seconds after `Done`.
+3. Wait for the download bar to finish: the status shows `Finished` and the WebUI opens.
+4. The injector exits automatically 5 seconds after `Finished`.
 
 ## Notes
 

@@ -163,23 +163,24 @@ private:
 
 // Start the WebUI server in the background so the browser can be opened as soon
 // as the fake download bar finishes (cold server startup takes a couple of seconds).
-bool warm_webui(DWORD pid) {
+DWORD warm_webui(DWORD pid) {
     wchar_t executable[32768]{};
     const DWORD length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
-    if (!length || length >= std::size(executable)) return false;
+    if (!length || length >= std::size(executable)) return 0;
     wchar_t local[32768]{};
     const DWORD local_length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, static_cast<DWORD>(std::size(local)));
-    if (!local_length || local_length >= std::size(local)) return false;
+    if (!local_length || local_length >= std::size(local)) return 0;
     std::wstring command = quote(executable) + L" --webui --serve --port 37689 --pid " + std::to_wstring(pid) +
                            L" --data-dir " + quote(std::wstring(local, local_length) + L"\\DripLite");
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION child{};
     if (!CreateProcessW(executable, command.data(), nullptr, nullptr, FALSE,
-                        CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &startup, &child)) return false;
+                        CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &startup, &child)) return 0;
+    const DWORD child_pid = child.dwProcessId;
     CloseHandle(child.hThread);
     CloseHandle(child.hProcess);
-    return true;
+    return child_pid;
 }
 
 void frame(const Screen& screen, const std::wstring& message, int percent,
@@ -302,32 +303,38 @@ int console(Options options) {
     log << "Target PID " << selected.pid << " | " << utf8(selected.title) << '\n' << std::flush;
     Job job;
     std::atomic<bool> cancelled{false};
-    std::thread worker([&] {
-        const auto progress = [&](Stage stage, const std::wstring& message) {
+    std::thread worker;
+    bool worker_started = false;
+    const auto start_worker = [&] {
+        worker_started = true;
+        worker = std::thread([&] {
+            const auto progress = [&](Stage stage, const std::wstring& message) {
+                const std::lock_guard lock(job.mutex);
+                job.stage = stage;
+                job.message = message;
+                log << GetTickCount64() << " " << static_cast<int>(stage) << " " << utf8(message) << '\n' << std::flush;
+            };
+            Result result;
+            try {
+                result = run(options, cancelled, progress);
+            } catch (const std::exception& failure) {
+                const std::string text(failure.what());
+                result.error.assign(text.begin(), text.end());
+                progress(Stage::failed, result.error);
+            }
             const std::lock_guard lock(job.mutex);
-            job.stage = stage;
-            job.message = message;
-            log << GetTickCount64() << " " << static_cast<int>(stage) << " " << utf8(message) << '\n' << std::flush;
-        };
-        Result result;
-        try {
-            result = run(options, cancelled, progress);
-        } catch (const std::exception& failure) {
-            const std::string text(failure.what());
-            result.error.assign(text.begin(), text.end());
-            progress(Stage::failed, result.error);
-        }
-        const std::lock_guard lock(job.mutex);
-        job.result = std::move(result);
-        job.done = true;
-    });
+            job.result = std::move(result);
+            job.done = true;
+        });
+    };
+    // Warm the WebUI server during the fake download so it is ready when injection finishes.
+    const DWORD warmed_webui = warm_webui(selected.pid);
     bool closing = false;
     int exit = 0;
     std::wstring previous_label;
     bool previously_done = false;
     int previous_percent = -1;
     bool auto_opened = false;
-    bool webui_warmed = false;
     double shown = 0.0;
     ULONGLONG done_since = 0;
     ULONGLONG last_tick = GetTickCount64();
@@ -342,15 +349,8 @@ int console(Options options) {
             result = job.result;
             stage = job.stage;
         }
-        // The client is actually ready well before the fake download finishes: start
-        // the WebUI server now so opening it at Finished is instant.
-        if (done && result.ready && !webui_warmed) {
-            webui_warmed = true;
-            warm_webui(selected.pid);
-        }
-        // Fake download phase: the bar always fills smoothly at ~25% per second
-        // (~4 s total) while the real injection runs in the background. Only once
-        // the bar reaches 100% and the client is actually ready do we show Ready.
+        // Fake download phase: the bar fills smoothly at ~25% per second (~4 s total).
+        // The real injection starts only once the download bar has reached 100%.
         const ULONGLONG now = GetTickCount64();
         const double elapsed = static_cast<double>(now - last_tick) / 1000.0;
         last_tick = now;
@@ -359,10 +359,13 @@ int console(Options options) {
             shown = std::min(100.0, shown + 25.0 * elapsed);
         }
         const int percent = static_cast<int>(shown + 1e-6);
+        if (percent >= 100 && !worker_started && !closing) {
+            start_worker();
+        }
         const bool client_ready = done && result.ready && percent >= 100;
         const std::wstring label = failed ? L"Failed"
-                                : client_ready ? L"Done"
-                                : L"Download client...";
+                                : client_ready ? L"Finished"
+                                : (worker_started ? L"Injecting..." : L"Download client...");
         if (resized || label != previous_label || done != previously_done || percent != previous_percent) {
             frame(screen, label, percent, {},
                   failed, done && result.ready);
@@ -378,7 +381,7 @@ int console(Options options) {
                 log << utf8(launch_error) << '\n' << std::flush;
             }
         }
-        // On success the injector closes itself five seconds after showing Done.
+        // On success the injector closes itself five seconds after showing Finished.
         if (done_since != 0 && GetTickCount64() - done_since >= 5000) {
             closing = true;
             cancelled = true;
@@ -403,7 +406,13 @@ int console(Options options) {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
-    worker.join();
+    if (worker.joinable()) worker.join();
+    if (exit != 0 && warmed_webui != 0) {
+        if (const HANDLE child = OpenProcess(PROCESS_TERMINATE, FALSE, warmed_webui)) {
+            TerminateProcess(child, 1);
+            CloseHandle(child);
+        }
+    }
     return exit;
 }
 

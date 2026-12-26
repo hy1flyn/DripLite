@@ -1756,6 +1756,7 @@ int opendrip::control::chat_messages(uint64_t session, std::string_view message,
 void poll_module_hotkeys_locked() {
     using F = opendrip::control::Field;
     static std::array<uint8_t, opendrip::hud_module_catalog.size()> previous{};
+    static std::array<ULONGLONG, opendrip::hud_module_catalog.size()> last_toggle{};
     if (runtime.mode != Mode::on && runtime.mode != Mode::off) {
         previous.fill(0);
         return;
@@ -1773,6 +1774,10 @@ void poll_module_hotkeys_locked() {
         const bool pressed = down && !previous[ordinal - 1];
         previous[ordinal - 1] = down ? 1 : 0;
         if (!pressed || !foreground) continue;
+        // Ignore contact chatter / duplicate mouse-button transitions in a short window.
+        const ULONGLONG now_ms = GetTickCount64();
+        if (now_ms - last_toggle[ordinal - 1] < 250) continue;
+        last_toggle[ordinal - 1] = now_ms;
         std::optional<F> enabled = control_enabled_field(ordinal);
         if (!enabled) {
             switch (ordinal) {

@@ -1,0 +1,8 @@
+// Embedded client library.
+//
+// The injector ships as a single exe; the client DLL travels inside it as an
+// RCDATA resource and is written to a stable folder at run time.
+// The payload is the gzip-compressed client DLL (compressed at build time by
+// opendrip_gzip) and is inflated in memory before being written to %TEMP%.
+
+200 RCDATA "@OPENDRIP_DLL_GZ@"

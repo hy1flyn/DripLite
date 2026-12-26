@@ -21,6 +21,13 @@
     const m = raw.match(/^(\s*)([\s\S]*?)(\s*)$/);
     if (!m || !m[2]) return;
     const key = norm(m[2]);
+    // The control adapter maps setting rows by their original English label.
+    // Keep that label on the element before its visible text is translated.
+    const parent = node.parentElement;
+    if (parent && parent.matches && parent.matches('span[module]') &&
+        !parent.hasAttribute('data-official-label')) {
+      parent.setAttribute('data-official-label', key);
+    }
     const hit = DICT[key];
     if (hit !== undefined && hit !== key) node.nodeValue = m[1] + hit + m[3];
   }

@@ -194,9 +194,13 @@ void handle(SOCKET socket, Controller& controller, uint16_t port) {
     if (host_header == request->headers.end() || host_header->second != host) {
         respond(socket, 403, "{\"error\":\"invalid host\"}"); return;
     }
-    if (request->method == "GET" && (request->path == "/" || request->path.rfind("/?", 0) == 0)) {
-        // Language links use "/?lang=xx_XX"; serve the single-page app for them too.
-        respond(socket, 200, opendrip::control::index_html, true); return;
+    if (request->method == "GET") {
+        // Single-page app routes, including language query links ("/?lang=xx_XX").
+        const auto query = request->path.find('?');
+        const auto path = request->path.substr(0, query);
+        if (path == "/" || path == "/lite" || path == "/panel" || path == "/configs") {
+            respond(socket, 200, opendrip::control::index_html, true); return;
+        }
     }
     if (request->method == "GET" && (request->path == "/api/state" ||
         request->path == "/api/state?version=0" || request->path == "/api/state?version=1")) {

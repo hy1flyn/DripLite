@@ -1532,7 +1532,7 @@
       }, 'Bind ' + title);
       for (const row of card.querySelectorAll('.module-setting')) {
         const labelEl = row.querySelector('span[module]');
-        const label = labelEl?.textContent.trim() || row.id;
+        const label = labelEl?.dataset.officialLabel || labelEl?.textContent.trim() || row.id;
         const input = row.querySelector('input[type=checkbox].setting-checkbox');
         if (input) input.setAttribute('aria-label', labelEl?.title || label);
         if (input) input.addEventListener('change', () => {

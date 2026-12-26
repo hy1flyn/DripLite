@@ -12,7 +12,8 @@ Thank you, NotAlley, for the original work.
 ## Build
 
 Requirements: Windows x64, CMake 3.20+, Ninja, MinGW-w64 GCC (Strawberry Perl
-works), zlib, and JDK 21 headers.
+works), and JDK 21 headers. zlib is bundled in `third_party/zlib` and linked
+statically, so no zlib DLL is needed.
 
 ```bat
 build.bat

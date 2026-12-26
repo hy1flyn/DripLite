@@ -9,7 +9,7 @@ set "BUILD=%ROOT%\build"
 
 if not exist "%BUILD%\CMakeCache.txt" (
     cmake -S "%ROOT%" -B "%BUILD%" -G Ninja -DCMAKE_BUILD_TYPE=Release ^
-        -DCMAKE_CXX_COMPILER=g++ -DCMAKE_RC_COMPILER=windres
+        -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_RC_COMPILER=windres
     if errorlevel 1 exit /b 1
 )
 

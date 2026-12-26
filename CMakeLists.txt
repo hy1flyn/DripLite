@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(OpenDrip LANGUAGES CXX)
+project(OpenDrip LANGUAGES C CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "OpenDrip requires a Windows x64 toolchain")
@@ -261,16 +261,28 @@ opendrip_compile_options(opendrip_injector)
 # The DLL is gzip-compressed at build time (level 9) by opendrip_gzip; the injector
 # inflates it in memory and writes it to %TEMP%\opendrip at run time, so the exe
 # ships as a single self-contained file and stays small.
-if(MINGW AND NOT ZLIB_ROOT)
-    # MinGW distributions (e.g. Strawberry Perl's GCC) usually ship zlib inside
-    # their own prefix, which CMake's default search does not look at.
-    get_filename_component(_opendrip_gcc_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    get_filename_component(_opendrip_prefix "${_opendrip_gcc_dir}" DIRECTORY)
-    set(ZLIB_ROOT "${_opendrip_prefix}")
-endif()
-find_package(ZLIB REQUIRED)
+# Bundle and statically compile zlib so the final exe has no zlib1__.dll dependency.
+set(OPENDRIP_ZLIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib")
+add_library(opendrip_zlib STATIC
+    "${OPENDRIP_ZLIB_DIR}/adler32.c"
+    "${OPENDRIP_ZLIB_DIR}/compress.c"
+    "${OPENDRIP_ZLIB_DIR}/crc32.c"
+    "${OPENDRIP_ZLIB_DIR}/deflate.c"
+    "${OPENDRIP_ZLIB_DIR}/gzclose.c"
+    "${OPENDRIP_ZLIB_DIR}/gzlib.c"
+    "${OPENDRIP_ZLIB_DIR}/gzread.c"
+    "${OPENDRIP_ZLIB_DIR}/gzwrite.c"
+    "${OPENDRIP_ZLIB_DIR}/infback.c"
+    "${OPENDRIP_ZLIB_DIR}/inffast.c"
+    "${OPENDRIP_ZLIB_DIR}/inflate.c"
+    "${OPENDRIP_ZLIB_DIR}/inftrees.c"
+    "${OPENDRIP_ZLIB_DIR}/trees.c"
+    "${OPENDRIP_ZLIB_DIR}/uncompr.c"
+    "${OPENDRIP_ZLIB_DIR}/zutil.c"
+)
+target_include_directories(opendrip_zlib PUBLIC "${OPENDRIP_ZLIB_DIR}")
 add_executable(opendrip_gzip "${CMAKE_CURRENT_SOURCE_DIR}/src/control/gzip_file.cpp")
-target_link_libraries(opendrip_gzip PRIVATE ZLIB::ZLIB)
+target_link_libraries(opendrip_gzip PRIVATE opendrip_zlib)
 if(MINGW)
     target_link_options(opendrip_gzip PRIVATE -static)
 endif()
@@ -291,7 +303,7 @@ set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/generated/injector.rc"
 add_library(opendrip_embed_resource OBJECT "${CMAKE_CURRENT_BINARY_DIR}/generated/injector.rc")
 add_dependencies(opendrip_embed_resource libdrip_lite)
 target_sources(opendrip_injector PRIVATE $<TARGET_OBJECTS:opendrip_embed_resource>)
-target_link_libraries(opendrip_injector PRIVATE opendrip_embed_resource ZLIB::ZLIB)
+target_link_libraries(opendrip_injector PRIVATE opendrip_embed_resource opendrip_zlib)
 
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     set(opendrip_release_resource "${CMAKE_CURRENT_BINARY_DIR}/generated/release_build.rc")

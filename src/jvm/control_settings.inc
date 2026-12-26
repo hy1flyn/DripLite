@@ -1593,13 +1593,12 @@ void patch_control_teams_locked(ControlField field, double value) {
 }
 
 template<typename Snapshot>
-int patch_control_field(int32_t version, uint64_t session, uint32_t id, double value, Snapshot& applied) {
+int patch_control_field_locked(int32_t version, uint64_t session, uint32_t id, double value, Snapshot& applied) {
     using namespace opendrip::control;
     if (id >= std::size(applied.values) || !session ||
         !supported(definitions[id], version) || !valid(definitions[id], value)) return OPENDRIP_INVALID_ARGUMENT;
     if (definitions[id].type == FieldType::number) value = static_cast<float>(value);
     if (!valid(definitions[id], value)) return OPENDRIP_INVALID_ARGUMENT;
-    const std::lock_guard lock(runtime_mutex);
     const int status = control_fields_locked(applied);
     if (status != OPENDRIP_OK) return status;
     if (applied.state.version != version || applied.state.session != session) return OPENDRIP_INVALID_ARGUMENT;
@@ -1673,6 +1672,12 @@ int patch_control_field(int32_t version, uint64_t session, uint32_t id, double v
     return result;
 }
 
+template<typename Snapshot>
+int patch_control_field(int32_t version, uint64_t session, uint32_t id, double value, Snapshot& applied) {
+    const std::lock_guard lock(runtime_mutex);
+    return patch_control_field_locked(version, session, id, value, applied);
+}
+
 }
 
 int opendrip_jvm_get_control_fields(OpenDripControlFieldsV1* fields) {
@@ -1743,5 +1748,49 @@ int opendrip::control::chat_messages(uint64_t session, std::string_view message,
     } catch (const std::bad_alloc&) {
         response.clear();
         return OPENDRIP_HOST_FAILURE;
+    }
+}
+
+// Poll the module keybinds stored in hud_module_inputs.virtual_keys. Called from
+// the render frame while runtime_mutex is held (normal Mode::on/off only).
+void poll_module_hotkeys_locked() {
+    using F = opendrip::control::Field;
+    static std::array<uint8_t, opendrip::hud_module_catalog.size()> previous{};
+    if (runtime.mode != Mode::on && runtime.mode != Mode::off) {
+        previous.fill(0);
+        return;
+    }
+    const bool foreground = world_window_is_foreground();
+    const int version = runtime.version == GameVersion::legacy ? OPENDRIP_JVM_1_8_9 : OPENDRIP_JVM_1_21_4;
+    const uint64_t session = runtime.control_session;
+    for (uint32_t ordinal = 1; ordinal <= previous.size(); ++ordinal) {
+        const uint8_t key = runtime.hud_module_inputs.virtual_keys[ordinal - 1];
+        if (!key) {
+            previous[ordinal - 1] = 0;
+            continue;
+        }
+        const bool down = (GetAsyncKeyState(static_cast<int>(key)) & 0x8000) != 0;
+        const bool pressed = down && !previous[ordinal - 1];
+        previous[ordinal - 1] = down ? 1 : 0;
+        if (!pressed || !foreground) continue;
+        std::optional<F> enabled = control_enabled_field(ordinal);
+        if (!enabled) {
+            switch (ordinal) {
+                case 4: enabled = F::chat_enabled; break;
+                case 21: enabled = F::freelook_enabled; break;
+                case 25: enabled = F::hud_enabled; break;
+                case 35: enabled = F::sprint; break;
+                default: break;
+            }
+        }
+        if (!enabled) continue;
+        const auto values = control_values_locked();
+        const size_t slot = opendrip::control::index(*enabled);
+        if (slot >= values.size()) continue;
+        const double next = values[slot].value_or(0) != 0 ? 0.0 : 1.0;
+        // Full-width snapshot: the public V1 struct only has 128 slots,
+        // while the definitions table has 578 field IDs.
+        opendrip::control::FieldSnapshot applied{};
+        patch_control_field_locked(version, session, static_cast<uint32_t>(*enabled), next, applied);
     }
 }

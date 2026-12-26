@@ -99,6 +99,8 @@
 #include "../render/world_depth_gl.hpp"
 #include "../render/world_frustum.hpp"
 
+void poll_module_hotkeys_locked();
+
 namespace {
 
 using opendrip::GameVersion;
@@ -2516,6 +2518,7 @@ void frame(JNIEnv* env, GameVersion version, uint64_t observed_hud_sample) {
             begin_stop_locked();
             return;
         }
+        poll_module_hotkeys_locked();
         const uint64_t wall_millis = input_wall_millis();
         // Timed updates and stage 16 use the same partial tick from the swap frame.
         const auto partial = runtime.game.frame_partial(env, version);

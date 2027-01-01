@@ -1,5 +1,6 @@
 #include <opendrip/bootstrap.h>
 #include <opendrip/control.h>
+#include "jvm/host_names.hpp"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -30,6 +31,7 @@ void publish(int next_phase, int result, int version, DWORD error = ERROR_SUCCES
 int bind_running_host(JavaVM* vm, int& version) {
     for (const int candidate : {OPENDRIP_JVM_1_8_9, OPENDRIP_JVM_1_21_4}) {
         const auto result = opendrip_jvm_start(vm, candidate, 0);
+        opendrip::debug_log("bind_running_host candidate=%d result=%d", candidate, result);
         if (result == OPENDRIP_OK || result == OPENDRIP_ALREADY_STARTED) {
             OpenDripControlStateV1 state{};
             state.size = sizeof(state);
@@ -96,6 +98,7 @@ DWORD WINAPI bootstrap(void* reference) {
     }
     if (attached) vm->DetachCurrentThread();
     if (jvm) FreeLibrary(jvm);
+    opendrip::debug_log("bootstrap finished result=%d version=%d error=%lu", result, version, static_cast<unsigned long>(error));
     publish(result == OPENDRIP_OK ? OPENDRIP_BOOTSTRAP_READY : OPENDRIP_BOOTSTRAP_FAILED,
             result, version, error);
     FreeLibraryAndExitThread(static_cast<HMODULE>(reference), 0);

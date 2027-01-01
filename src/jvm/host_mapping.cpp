@@ -5,11 +5,25 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdarg>
 #include <cstring>
 #include <string>
 #include <string_view>
 
 namespace opendrip {
+void debug_log(const char* format, ...) {
+    const char* temp = std::getenv("TEMP");
+    if (!temp || !*temp) return;
+    std::string path = std::string(temp) + "\\DripLite\\client.log";
+    std::FILE* file = std::fopen(path.c_str(), "a");
+    if (!file) return;
+    std::va_list args;
+    va_start(args, format);
+    std::vfprintf(file, format, args);
+    std::fputc('\n', file);
+    va_end(args);
+    std::fclose(file);
+}
 namespace {
 
 std::atomic<HostProfile> active_profile{HostProfile{}};
@@ -27,6 +41,7 @@ struct RevisionAlias {
 };
 
 #include "host_revision_data.inc"
+#include "host_12111_data.inc"
 
 template<std::size_t N>
 const char* alias(const RevisionAlias (&table)[N], HostProfile profile, std::string_view source) noexcept {
@@ -64,7 +79,11 @@ const char* class_name(HostProfile profile, const HostNameRow& row, bool canonic
     const char* base = legacy ? kLegacyClasses[row.id].notch : kModernClasses[row.id].obf;
     if (capture_names(profile)) return base;
     if (base) {
-        if (const auto* mapped = alias(revision_classes, profile, base)) return mapped;
+        if (profile.mapping == HostMapping::modern_notch && profile.selector == 55) {
+            if (const auto* mapped = alias(revision_classes_12111, profile, base)) return mapped;
+        } else if (const auto* mapped = alias(revision_classes, profile, base)) {
+            return mapped;
+        }
     }
     return require_alias(profile) ? nullptr : named;
 }
@@ -133,7 +152,11 @@ std::string runtime_class_name(JNIEnv* env, jclass owner) {
 const HostNameRow* runtime_row(HostProfile profile, std::string_view name) {
     const bool legacy = host_is_legacy(profile.mapping);
     // For the two ordinary named captures the runtime names are canonical.
-    if (profile.selector != (legacy ? 15 : 54) || require_alias(profile)) {
+    if (profile.mapping == HostMapping::modern_notch && profile.selector == 55) {
+        for (const auto& row : revision_classes_12111) {
+            if (row.matches(profile) && row.target == name) return find_class(legacy, row.source);
+        }
+    } else if (profile.selector != (legacy ? 15 : 54) || require_alias(profile)) {
         for (const auto& row : revision_classes) {
             if (row.matches(profile) && row.target == name) return find_class(legacy, row.source);
         }
@@ -182,7 +205,11 @@ Member member_at(bool legacy, bool method, uint32_t index) noexcept {
 
 const char* member_name(HostProfile profile, Member member) noexcept {
     if (member.srg) {
-        if (const auto* target = alias(revision_members, profile, member.srg)) return target;
+        if (profile.mapping == HostMapping::modern_notch && profile.selector == 55) {
+            if (const auto* target = alias(revision_members_12111, profile, member.srg)) return target;
+        } else if (const auto* target = alias(revision_members, profile, member.srg)) {
+            return target;
+        }
     }
     if (require_alias(profile)) return nullptr;
     if (profile.mapping == HostMapping::legacy_srg || profile.mapping == HostMapping::modern_srg) {

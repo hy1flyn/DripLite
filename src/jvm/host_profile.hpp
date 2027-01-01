@@ -44,7 +44,7 @@ constexpr bool valid_host_profile(HostProfile profile) noexcept {
     if (profile.mapping == HostMapping::modern_notch && s < 47) return false;
     return host_mapping_name(profile.mapping) &&
            (s == 37 || s == 40 || s == 43 || s == 44 || s == 45 || s == 47 ||
-            s == 49 || s == 50 || s == 51 || s == 53 || s == 54);
+            s == 49 || s == 50 || s == 51 || s == 53 || s == 54 || s == 55);
 }
 
 } // namespace opendrip

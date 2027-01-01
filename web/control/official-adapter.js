@@ -1525,11 +1525,14 @@
         save(f.id, toggle.checked ? 1 : 0);
       });
       const headerKey = card.querySelector('#' + mod + '__keybind');
-      if (headerKey) activate(headerKey, event => {
-        if (event && event.preventDefault) event.preventDefault();
-        const f = keyField(mod);
-        if (supported(f)) openKey(headerKey, f.id);
-      }, 'Bind ' + title);
+      if (headerKey) {
+        activate(headerKey, event => {
+          if (event && event.preventDefault) event.preventDefault();
+          const f = keyField(mod);
+          if (supported(f)) openKey(headerKey, f.id);
+        }, 'Bind ' + title);
+        attachUnbind(headerKey, () => { const f = keyField(mod); return supported(f) ? f.id : null; });
+      }
       for (const row of card.querySelectorAll('.module-setting')) {
         const labelEl = row.querySelector('span[module]');
         const label = labelEl?.dataset.officialLabel || labelEl?.textContent.trim() || row.id;
@@ -1574,10 +1577,13 @@
         const select = row.querySelector('input.mdl-textfield__input[readonly]');
         if (select) bindSelect(select, row, label);
         const bind = row.querySelector('.bind-button');
-        if (bind) activate(bind, event => {
-          if (event && event.preventDefault) event.preventDefault();
-          if (row.dataset.field) openKey(bind, row.dataset.field);
-        }, 'Bind ' + label);
+        if (bind) {
+          activate(bind, event => {
+            if (event && event.preventDefault) event.preventDefault();
+            if (row.dataset.field) openKey(bind, row.dataset.field);
+          }, 'Bind ' + label);
+          attachUnbind(bind, () => row.dataset.field || null);
+        }
         const swatch = row.querySelector('.color-picker-button');
         if (swatch) {
           swatch.setAttribute('aria-label', 'Edit ' + label);
@@ -1824,6 +1830,23 @@
     setKey(control, vk);
     if (control.removeAttribute) control.removeAttribute('data-listening');
     save(id, vk);
+  }
+  function clearKeyBinding(control, id) {
+    if (!control || !id) return;
+    if (pendingKey && pendingKey.control === control) {
+      pendingKey = null;
+      if (control.removeAttribute) control.removeAttribute('data-listening');
+    }
+    setKey(control, 0);
+    save(id, 0);
+  }
+  function attachUnbind(control, getId) {
+    if (!control) return;
+    control.setAttribute('title', 'Click to bind, right-click to clear');
+    control.addEventListener('contextmenu', event => {
+      if (event.preventDefault) event.preventDefault();
+      clearKeyBinding(control, getId());
+    });
   }
   function bindColor(row) {
     const picker = row.querySelector('.color-picker');

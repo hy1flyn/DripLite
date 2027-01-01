@@ -7,6 +7,8 @@
 
 namespace opendrip {
 
+void debug_log(const char* format, ...);
+
 // Standalone probes select a capture by family. Binding selects both parts
 // together so that an older layout cannot reuse IDs from a different one.
 void set_host_profile(HostProfile profile) noexcept;

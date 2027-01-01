@@ -120,7 +120,7 @@ constexpr HostProfile candidates[] = {
     {HostMapping::legacy_notch, 15}, {HostMapping::legacy_notch, 13}, {HostMapping::legacy_notch, 23},
     {HostMapping::legacy_mojang, 15}, {HostMapping::legacy_mojang, 13}, {HostMapping::legacy_mojang, 23},
     {HostMapping::legacy_srg, 15}, {HostMapping::legacy_srg, 13},
-    {HostMapping::modern_notch, 54}, {HostMapping::modern_notch, 53}, {HostMapping::modern_notch, 51},
+    {HostMapping::modern_notch, 55}, {HostMapping::modern_notch, 54}, {HostMapping::modern_notch, 53}, {HostMapping::modern_notch, 51},
     {HostMapping::modern_notch, 50}, {HostMapping::modern_notch, 49}, {HostMapping::modern_notch, 47},
     {HostMapping::modern_mojang, 54}, {HostMapping::modern_mojang, 40},
     {HostMapping::modern_srg, 54}, {HostMapping::modern_srg, 40},
@@ -278,8 +278,9 @@ bool Minecraft::bind(JNIEnv* env, jvmtiEnv* ti, const LoadedClasses& classes, Ga
         if (host_is_legacy(candidate.mapping) != legacy_ || !accepts_selector(candidate, requested)) continue;
         if (requested) candidate.selector = static_cast<uint8_t>(requested);
         set_host_profile(candidate);
+        opendrip::debug_log("bind try mapping=%d selector=%d", static_cast<int>(candidate.mapping), candidate.selector);
         const auto client = classes.find(host_descriptor(profile.client_class).c_str());
-        if (!client) continue;
+        if (!client) { opendrip::debug_log("bind skip: no client class %s", host_descriptor(profile.client_class).c_str()); continue; }
         const LocalFrame refs(env, 24);
         jobject loader = nullptr;
         if (!refs || ti->GetClassLoader(client, &loader) != JVMTI_ERROR_NONE) continue;
@@ -289,7 +290,7 @@ bool Minecraft::bind(JNIEnv* env, jvmtiEnv* ti, const LoadedClasses& classes, Ga
         const auto settings = find(profile.settings_class);
         const bool boxed_gamma = candidate.selector >= 43;
         const auto option = boxed_gamma ? find(profile.option_class) : nullptr;
-        if (!settings || (boxed_gamma && !option)) continue;
+        if (!settings || (boxed_gamma && !option)) { opendrip::debug_log("bind skip: no settings=%d option=%d", settings?1:0, option?1:0); continue; }
         if (!legacy_ && !boxed_gamma) {
             // A rejected boxed layout must not silently rebind as an older
             // direct-double client when its initialized option class is present.
@@ -299,12 +300,12 @@ bool Minecraft::bind(JNIEnv* env, jvmtiEnv* ti, const LoadedClasses& classes, Ga
         }
 
         const auto instance = field(env, client, profile.singleton, profile.client_class, true);
-        if (!instance) continue;
+        if (!instance) { opendrip::debug_log("bind skip: no instance field"); continue; }
         const auto settings_id = field(env, client, profile.settings, profile.settings_class);
         const auto player = field(env, client, profile.player, profile.player_class);
         const auto world = field(env, client, profile.world, profile.world_class);
         const auto gamma = field(env, settings, profile.gamma, legacy_ ? "F" : profile.option_class);
-        if (!settings_id || !player || !world || !gamma) continue;
+        if (!settings_id || !player || !world || !gamma) { opendrip::debug_log("bind skip: fields settings=%d player=%d world=%d gamma=%d", settings_id?1:0, player?1:0, world?1:0, gamma?1:0); continue; }
 
         const bool shared = (candidate.mapping == HostMapping::legacy_srg && candidate.selector != 13) ||
                             (!legacy_ && candidate.mapping != HostMapping::modern_notch);
@@ -395,6 +396,7 @@ bool Minecraft::bind(JNIEnv* env, jvmtiEnv* ti, const LoadedClasses& classes, Ga
             render_target_ = main_render_target_;
             color_texture_ = field(env, target, scene.texture, "I");
             framebuffer_id_ = field(env, target, scene.framebuffer, "I");
+            opendrip::debug_log("bind scene target=%d helper=%d main_target=%d", target?1:0, helper?1:0, main_render_target_?1:0);
             if (helper && main_render_target_) {
                 const auto method = host_get_static_method_id(env, helper, scene.enabled, "()Z");
                 if (!clear_jni_error(env) && method) {
@@ -404,8 +406,10 @@ bool Minecraft::bind(JNIEnv* env, jvmtiEnv* ti, const LoadedClasses& classes, Ga
                 }
             }
         }
+        opendrip::debug_log("bind success selector=%d", candidate.selector);
         return true;
     }
+    opendrip::debug_log("bind failed all candidates");
     set_host_mapping(HostMapping::legacy_notch);
     return false;
 }

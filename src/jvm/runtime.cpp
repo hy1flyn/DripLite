@@ -2,6 +2,7 @@
 #include <opendrip/control.h>
 #include "../control/field_snapshot.hpp"
 
+#include "host_names.hpp"
 #include "minecraft.hpp"
 #include "nio_socket_source.hpp"
 #include "visual/fireballs_camera.hpp"
@@ -4166,13 +4167,16 @@ int start(JavaVM* vm, GameVersion version, bool enabled) {
     {
         const opendrip::LoadedClasses classes(env, ti);
         const auto type = classes.find(binding.class_name);
+        opendrip::debug_log("start version=%d class=%s type=%p native=%d", static_cast<int>(version), binding.class_name, static_cast<void*>(type), type ? static_cast<int>(has_native_method(env, ti, type, binding)) : -1);
         if (has_native_method(env, ti, type, binding) && runtime.game.bind(env, ti, classes, version)) {
+            opendrip::debug_log("start game.bind ok");
             runtime.native_class = static_cast<jclass>(env->NewGlobalRef(type));
             if (!opendrip::clear_jni_error(env) && runtime.native_class && prepare_forward(version) &&
                 retain_callback_module()) {
                 installed = register_method(env, type, binding, wrapper);
             }
         }
+        opendrip::debug_log("start installed=%d game_bound=%d", installed ? 1 : 0, runtime.native_class ? 1 : 0);
         if (installed) {
             install_world_clear(env, ti, classes, version);
             install_world_texture(env, ti, classes, version);
@@ -4194,11 +4198,13 @@ int start(JavaVM* vm, GameVersion version, bool enabled) {
         ti->DisposeEnvironment();
     }
     if (!installed) {
+        opendrip::debug_log("start failed installed=false");
         env->DeleteGlobalRef(runtime.native_class);
         runtime.game.release(env);
         runtime = {};
         return OPENDRIP_HOST_FAILURE;
     }
+    opendrip::debug_log("start succeeded version=%d", static_cast<int>(version));
     runtime.version = version;
     runtime.hud_watermark = watermark_enabled_by_environment();
     if (runtime.hud_watermark) {

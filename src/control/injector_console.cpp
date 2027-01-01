@@ -1,6 +1,7 @@
 #include "injector.hpp"
 
 #include <shellapi.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <chrono>
@@ -167,6 +168,28 @@ DWORD warm_webui(DWORD pid) {
     wchar_t executable[32768]{};
     const DWORD length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
     if (!length || length >= std::size(executable)) return 0;
+    // Stop stale WebUI server processes from previous runs (possibly bound to an
+    // older game PID/old embedded page) so this run's server owns the port.
+    {
+        const DWORD self = GetCurrentProcessId();
+        const auto self_name = std::filesystem::path(executable).filename().wstring();
+        if (const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            snapshot != INVALID_HANDLE_VALUE) {
+            PROCESSENTRY32W entry{};
+            entry.dwSize = sizeof(entry);
+            if (Process32FirstW(snapshot, &entry)) {
+                do {
+                    if (entry.th32ProcessID != self && _wcsicmp(entry.szExeFile, self_name.c_str()) == 0) {
+                        if (const HANDLE other = OpenProcess(PROCESS_TERMINATE, FALSE, entry.th32ProcessID)) {
+                            TerminateProcess(other, 1);
+                            CloseHandle(other);
+                        }
+                    }
+                } while (Process32NextW(snapshot, &entry));
+            }
+            CloseHandle(snapshot);
+        }
+    }
     wchar_t local[32768]{};
     const DWORD local_length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, static_cast<DWORD>(std::size(local)));
     if (!local_length || local_length >= std::size(local)) return 0;

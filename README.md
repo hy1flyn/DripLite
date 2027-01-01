@@ -1,6 +1,6 @@
 # DripLite
 
-A Windows x64 Minecraft ghost client (1.8.9 / 1.21.4) built on the JVM.
+A Windows x64 Minecraft ghost client (1.8.9 / 1.21.4 / 1.21.11) built on the JVM.
 
 ## Credits
 
